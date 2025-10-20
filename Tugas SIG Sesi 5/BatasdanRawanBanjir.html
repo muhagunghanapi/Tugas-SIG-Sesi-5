@@ -1,0 +1,198 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+    }
+    #map { 
+      height: 100vh; 
+      width: 100%; 
+    }
+    #judul-peta {
+      position: absolute;
+      top: 15px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.9);
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-family: 'Arial', sans-serif;
+      font-size: 18px;
+      font-weight: bold;
+      color: #2c3e50;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      z-index: 1000;
+    }
+  </style>
+</head>
+<body>
+
+<div id="judul-peta">Peta Batas Kecamatan Nagrak dan Desa Nagrak Selatan – Kawasan Rawan Banjir</div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+  var center = [-6.86861, 106.80250];
+  var map = L.map('map', { center: center, zoom: 14 });
+
+  // --- Base Maps ---
+  var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  });
+  var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/' +
+    'World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles © Esri'
+  });
+  osm.addTo(map);
+
+  // --- GeoJSON data ---
+  var geojson = {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type":"Feature",
+        "properties":{"name":"Batas Kecamatan Nagrak", "info":"Wilayah administratif utama Kecamatan Nagrak."},
+        "geometry":{"type":"Polygon","coordinates":[[[106.7900,-6.8800],[106.8200,-6.8800],[106.8200,-6.8500],[106.7900,-6.8500],[106.7900,-6.8800]]]}
+      },
+      {
+        "type":"Feature",
+        "properties":{"name":"Batas Desa Nagrak Selatan", "info":"Wilayah Desa Nagrak Selatan, area rawan banjir."},
+        "geometry":{"type":"Polygon","coordinates":[[[106.7990,-6.8720],[106.8060,-6.8720],[106.8060,-6.8650],[106.7990,-6.8650],[106.7990,-6.8720]]]}
+      },
+      {
+        "type":"Feature",
+        "properties":{"name":"Polyline - Jalan Utama", "info":"Jalur utama penghubung antar desa."},
+        "geometry":{"type":"LineString","coordinates":[[106.7995,-6.8715],[106.8015,-6.8690],[106.8045,-6.8665]]}
+      }
+    ]
+  };
+
+  // --- Style ---
+  function styleKecamatan(feature) {
+    return { color: "#1d70b8", weight: 2, fill: false };
+  }
+  function styleDesa(feature) {
+    return { color: "#2ca25f", weight: 2, fillOpacity: 0.2 };
+  }
+  function styleLine(feature) {
+    return { color: "#e6550d", weight: 3, dashArray: '6,4' };
+  }
+
+  // --- Interaktif (tooltip + popup) ---
+  function onEachFeature(feature, layer) {
+    // Tooltip saat hover
+    layer.bindTooltip(feature.properties.name, {
+      permanent: false,
+      direction: 'top'
+    });
+
+    // Popup interaktif HTML
+    var popupContent = `
+      <div style="font-family:Arial;line-height:1.4;">
+        <h4 style="margin:5px 0;color:#2c3e50;">${feature.properties.name}</h4>
+        <p>${feature.properties.info || "Tidak ada informasi detail."}</p>
+        <button onclick="alert('${feature.properties.name}')"
+          style="padding:6px 10px;background:#3498db;color:white;border:none;border-radius:6px;cursor:pointer;">
+          Detail
+        </button>
+      </div>
+    `;
+    layer.bindPopup(popupContent);
+
+    // Event hover highlight
+    layer.on({
+      mouseover: function(e) {
+        e.target.setStyle({ weight: 4, color: '#f39c12' });
+      },
+      mouseout: function(e) {
+        batasKecamatan.resetStyle(e.target);
+        batasDesa.resetStyle(e.target);
+      },
+      click: function(e) {
+        e.target.openPopup();
+      }
+    });
+  }
+
+  // --- Layering ---
+  var batasKecamatan = L.geoJSON(geojson, {
+    filter: f => f.properties.name.includes("Kecamatan"),
+    style: styleKecamatan,
+    onEachFeature: onEachFeature
+  });
+
+  var batasDesa = L.geoJSON(geojson, {
+    filter: f => f.properties.name.includes("Desa"),
+    style: styleDesa,
+    onEachFeature: onEachFeature
+  });
+
+  var polylineLayer = L.geoJSON(geojson, {
+    filter: f => f.geometry.type === "LineString",
+    style: styleLine,
+    onEachFeature: onEachFeature
+  });
+
+  // --- Titik rawan banjir ---
+  var rawanBanjir = L.layerGroup();
+  var titikBanjir = [
+    {name: "Rawan Banjir - Kampung Cibodas", coords: [-6.8715, 106.7985], info:"Lokasi sering tergenang saat hujan deras."},
+    {name: "Rawan Banjir - Kampung Pasir Laja", coords: [-6.8750, 106.8060], info:"Dekat area aliran air dengan drainase buruk."},
+    {name: "Rawan Banjir - Sungai Cimandiri", coords: [-6.8670, 106.8125], info:"Sisi timur sungai, risiko meluap tinggi."}
+  ];
+
+  titikBanjir.forEach(function(t){
+    var iconBanjir = L.icon({
+      iconUrl: 'https://cdn-icons-png.flaticon.com/512/4148/4148988.png',
+      iconSize: [35, 35],
+      iconAnchor: [17, 35],
+      popupAnchor: [0, -25]
+    });
+
+    var marker = L.marker(t.coords, {icon: iconBanjir})
+      .bindTooltip(t.name)
+      .bindPopup(`
+        <div style="font-family:Arial;">
+          <h4 style="margin:5px 0;color:#e74c3c;">${t.name}</h4>
+          <p>${t.info}</p>
+          <button onclick="alert('${t.name}')"
+            style="padding:6px 10px;background:#e74c3c;color:white;border:none;border-radius:6px;cursor:pointer;">
+            Laporkan
+          </button>
+        </div>
+      `)
+      .on('mouseover', function(e){ e.target.openTooltip(); })
+      .on('click', function(e){ e.target.openPopup(); });
+
+    rawanBanjir.addLayer(marker);
+  });
+
+  // --- Add to map ---
+  batasKecamatan.addTo(map);
+  batasDesa.addTo(map);
+  rawanBanjir.addTo(map);
+
+  // --- Layer control ---
+  var baseMaps = {
+    "OpenStreetMap": osm,
+    "Satellite": sat
+  };
+  var overlays = {
+    "Batas Kecamatan": batasKecamatan,
+    "Batas Desa": batasDesa,
+    "Polyline": polylineLayer,
+    "Rawan Banjir": rawanBanjir
+  };
+
+  L.control.layers(baseMaps, overlays, { collapsed: false }).addTo(map);
+  L.control.scale({ position: 'bottomleft' }).addTo(map);
+
+</script>
+</body>
+</html>
